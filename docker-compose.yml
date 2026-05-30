@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rubick-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rubick}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rubick123}
+      POSTGRES_DB: ${POSTGRES_DB:-rubick_catalog}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Migrations run automatically on first boot (alphabetical order).
+      - ./backend/src/db/migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rubick} -d ${POSTGRES_DB:-rubick_catalog}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: rubick-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    container_name: rubick-backend
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rubick}:${POSTGRES_PASSWORD:-rubick123}@postgres:5432/${POSTGRES_DB:-rubick_catalog}
+      REDIS_URL: redis://redis:6379
+      ML_SERVICE_URL: http://ml-service:8000
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3001
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/scripts:/app/scripts
+      - ./backend/tests:/app/tests
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: npm run dev
+
+  ml-service:
+    build:
+      context: ./ml-service
+    container_name: rubick-ml
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rubick}:${POSTGRES_PASSWORD:-rubick123}@postgres:5432/${POSTGRES_DB:-rubick_catalog}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./ml-service/src:/app/src
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: rubick-frontend
+    environment:
+      VITE_BACKEND_URL: http://backend:3001
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.js:/app/vite.config.js
+    depends_on:
+      - backend
+    command: npm run dev -- --host 0.0.0.0
+
+volumes:
+  pgdata:
