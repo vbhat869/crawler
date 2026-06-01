@@ -26,7 +26,7 @@ for i in $(seq 1 30); do
 done
 
 echo "==> Seeding PostgreSQL with 50 products + 6 months of price history"
-docker exec rubick-backend node scripts/seed.js
+docker exec rubick-backend npm run seed
 
 echo ""
 echo "============================================================"

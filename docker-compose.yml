@@ -7,11 +7,13 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rubick123}
       POSTGRES_DB: ${POSTGRES_DB:-rubick_catalog}
     ports:
-      - "5432:5432"
+      # Host 5433 avoids clashing with a local Postgres on 5432. Containers still
+      # connect to each other on the internal port 5432.
+      - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Migrations run automatically on first boot (alphabetical order).
-      - ./backend/src/db/migrations:/docker-entrypoint-initdb.d
+      - ./apps/backend/src/db/migrations:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rubick} -d ${POSTGRES_DB:-rubick_catalog}"]
       interval: 5s
@@ -31,7 +33,7 @@ services:
 
   backend:
     build:
-      context: ./backend
+      context: ./apps/backend
     container_name: rubick-backend
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rubick}:${POSTGRES_PASSWORD:-rubick123}@postgres:5432/${POSTGRES_DB:-rubick_catalog}
@@ -43,9 +45,10 @@ services:
     ports:
       - "3001:3001"
     volumes:
-      - ./backend/src:/app/src
-      - ./backend/scripts:/app/scripts
-      - ./backend/tests:/app/tests
+      - ./apps/backend/src:/app/src
+      - ./apps/backend/scripts:/app/scripts
+      - ./apps/backend/tests:/app/tests
+      - ./packages:/app/packages
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,7 +58,7 @@ services:
 
   ml-service:
     build:
-      context: ./ml-service
+      context: ./apps/ml-service
     container_name: rubick-ml
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rubick}:${POSTGRES_PASSWORD:-rubick123}@postgres:5432/${POSTGRES_DB:-rubick_catalog}
@@ -63,24 +66,58 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./ml-service/src:/app/src
+      - ./apps/ml-service/src:/app/src
     depends_on:
       postgres:
         condition: service_healthy
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
 
+  crawler:
+    build:
+      context: ./apps/crawler
+    container_name: rubick-crawler
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rubick}:${POSTGRES_PASSWORD:-rubick123}@postgres:5432/${POSTGRES_DB:-rubick_catalog}
+      REDIS_URL: redis://redis:6379
+      BACKEND_URL: http://backend:3001
+      HEADLESS: "true"
+      POLL_INTERVAL_MS: "10000"
+      # Fingerprint masking (puppeteer-extra stealth). Disable with "false".
+      STEALTH: "true"
+      # Comma-separated proxy pool, rotated per browser context. Empty = direct
+      # connection (will get blocked by Amazon/Flipkart). Plug a residential /
+      # mobile proxy provider here to crawl real marketplaces reliably, e.g.
+      # PROXY_URLS: "http://user:pass@gw1:port,http://user:pass@gw2:port"
+      PROXY_URLS: "${PROXY_URLS:-}"
+    volumes:
+      - ./apps/crawler/src:/app/src
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    command: ["npx", "tsx", "src/index.ts"]
+
   frontend:
     build:
-      context: ./frontend
+      context: ./apps/frontend
     container_name: rubick-frontend
     environment:
       VITE_BACKEND_URL: http://backend:3001
     ports:
       - "5173:5173"
     volumes:
-      - ./frontend/src:/app/src
-      - ./frontend/index.html:/app/index.html
-      - ./frontend/vite.config.js:/app/vite.config.js
+      - ./apps/frontend/src:/app/src
+      - ./apps/frontend/index.html:/app/index.html
+      - ./apps/frontend/vite.config.ts:/app/vite.config.ts
+      - ./apps/frontend/tsconfig.json:/app/tsconfig.json
+      - ./apps/frontend/tsconfig.app.json:/app/tsconfig.app.json
+      - ./apps/frontend/tsconfig.node.json:/app/tsconfig.node.json
+      - ./apps/frontend/tailwind.config.js:/app/tailwind.config.js
+      - ./apps/frontend/postcss.config.js:/app/postcss.config.js
+      - ./packages:/app/packages
     depends_on:
       - backend
     command: npm run dev -- --host 0.0.0.0

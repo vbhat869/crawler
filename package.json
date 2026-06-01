@@ -1,0 +1,23 @@
+{
+  "name": "rubick-catalog-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-platform catalog intelligence engine — crawler, backend API, ML service, and dashboard",
+  "workspaces": [
+    "packages/*",
+    "apps/backend",
+    "apps/frontend",
+    "apps/crawler"
+  ],
+  "dependencies": {
+    "pg": "^8.12.0"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "dev:backend": "npm run dev --workspace apps/backend",
+    "dev:frontend": "npm run dev --workspace apps/frontend",
+    "seed": "npm run seed --workspace apps/backend",
+    "migrate": "npm run migrate --workspace apps/backend",
+    "simulate": "npm run simulate --workspace apps/backend"
+  }
+}

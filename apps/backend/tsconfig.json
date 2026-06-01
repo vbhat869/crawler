@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": ".",
+    "noUncheckedIndexedAccess": false,
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "@rubick/shared": ["../../packages/shared/src/index.ts"],
+      "@rubick/shared/*": ["../../packages/shared/src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}
